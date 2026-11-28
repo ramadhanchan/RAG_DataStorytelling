@@ -9,3 +9,5 @@ dist/
 data/chroma/
 .commandcode/
 docs/superpowers/
+backups/
+data/.pre-restore_*/

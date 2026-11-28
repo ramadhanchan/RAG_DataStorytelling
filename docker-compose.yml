@@ -1,33 +1,111 @@
+name: rag-datastorytelling
+
 services:
   backend:
-    build: ./backend
-    ports:
-      - "8000:8000"
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file:
+      - .env
     environment:
       DATABASE_PATH: /app/data/sales.db
       CHROMA_HOST: chroma
-      CHROMA_PORT: 8000
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      CHROMA_PORT: "8000"
+      HF_HOME: /app/cache/huggingface
       HF_HUB_DISABLE_XET: "1"
-    sysctls:
-      net.ipv6.conf.all.disable_ipv6: "1"
     volumes:
       - ./data:/app/data
-      - hf-cache:/root/.cache/huggingface
-    depends_on:
-      - chroma
-  frontend:
-    build: ./frontend
-    ports:
-      - "3000:80"
-    depends_on:
-      - backend
-  chroma:
-    image: chromadb/chroma:1.5.9
+      - hf-cache:/app/cache/huggingface
     expose:
       - "8000"
+    networks:
+      - backend-net
+    depends_on:
+      chroma:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0) if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else sys.exit(1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    networks:
+      - frontend-net
+      - backend-net
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  chroma:
+    image: chromadb/chroma:1.5.9
+    restart: unless-stopped
     volumes:
       - ./data/chroma:/data
+    expose:
+      - "8000"
+    networks:
+      - backend-net
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/8000 && printf "GET /api/v2/heartbeat HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n" >&3 && head -1 <&3 | grep -q " 200 "'
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  frontend-net:
+    driver: bridge
+  backend-net:
+    driver: bridge
+    internal: false
 
 volumes:
   hf-cache:
