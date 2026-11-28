@@ -1,0 +1,53 @@
+groups:
+  - name: host
+    rules:
+      - alert: HostMemoryHigh
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RAM host di atas 90% selama 10 menit"
+          description: "Pemakaian RAM {{ $value | printf \"%.1f\" }}%."
+
+      - alert: HostDiskAlmostFull
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) * 100 < 10
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Disk tersisa di bawah 10%"
+          description: "Mount {{ $labels.mountpoint }} tersisa {{ $value | printf \"%.1f\" }}%."
+
+  - name: containers
+    rules:
+      - alert: ContainerDown
+        expr: time() - container_last_seen{name=~"rag-datastorytelling-.*"} > 120
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Container {{ $labels.name }} hilang"
+          description: "Tidak terlihat lebih dari 2 menit. Cek: docker compose ps"
+
+      - alert: ContainerMemoryNearLimit
+        # Hanya untuk container yang MEMANG punya batas memori.
+        # Tanpa filter `> 0`, container tanpa limit menghasilkan rasio
+        # tak hingga (inf) dan memicu alert palsu.
+        expr: >
+          (
+            container_memory_working_set_bytes{name=~"rag-datastorytelling-.*"}
+            / (container_spec_memory_limit_bytes{name=~"rag-datastorytelling-.*"} > 0)
+          ) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.name }} mendekati batas memori"
+          description: "Pemakaian {{ $value | printf \"%.0f\" }}% dari limit."
+
+  # Catatan: target `backend` pada prometheus.yml akan terus DOWN karena
+  # aplikasi belum mengekspos /metrics. Itu bukan kegagalan monitoring,
+  # melainkan pekerjaan lanjutan. Jangan membuat alert untuknya sampai
+  # metrik aplikasi benar-benar ada — alert yang selalu menyala akan
+  # diabaikan orang, dan itu lebih buruk daripada tidak ada alert.

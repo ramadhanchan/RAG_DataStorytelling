@@ -12,3 +12,5 @@ docs/superpowers/
 backups/
 data/.pre-restore_*/
 deploy/.env.prod
+monitoring/.env
+monitoring/alertmanager.yml

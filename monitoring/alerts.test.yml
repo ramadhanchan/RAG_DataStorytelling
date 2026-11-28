@@ -1,0 +1,68 @@
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      # Host: 8 GiB total, hanya 500 MiB tersedia -> 93.9% terpakai
+      - series: 'node_memory_MemTotal_bytes'
+        values: "8589934592x15"
+      - series: 'node_memory_MemAvailable_bytes'
+        values: "524288000x15"
+      # Root filesystem hanya tersisa 5 konstan
+      - series: 'node_filesystem_avail_bytes{fstype="ext4",mountpoint="/"}'
+        values: "5x15"
+      - series: 'node_filesystem_size_bytes{fstype="ext4",mountpoint="/"}'
+        values: "100x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HostMemoryHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "RAM host di atas 90% selama 10 menit"
+              description: "Pemakaian RAM 93.9%."
+      - eval_time: 17m
+        alertname: HostDiskAlmostFull
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              fstype: ext4
+              mountpoint: "/"
+            exp_annotations:
+              summary: "Disk tersisa di bawah 10%"
+              description: "Mount / tersisa 5.0%."
+
+  - interval: 1m
+    input_series:
+      # Container terakhir terlihat t=700s. Agar `for: 5m` terpenuhi,
+      # evaluasi dilakukan di t=19m (1140s) ketika selisihnya 440s.
+      - series: 'container_last_seen{name="rag-datastorytelling-backend-1"}'
+        values: "700x21"
+      # Memori 1000 / limit 1024 -> 97.6%
+      - series: 'container_memory_working_set_bytes{name="rag-datastorytelling-chroma-1"}'
+        values: "1048576000x20"
+      - series: 'container_spec_memory_limit_bytes{name="rag-datastorytelling-chroma-1"}'
+        values: "1073741824x20"
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: ContainerDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              name: rag-datastorytelling-backend-1
+            exp_annotations:
+              summary: "Container rag-datastorytelling-backend-1 hilang"
+              description: "Tidak terlihat lebih dari 2 menit. Cek: docker compose ps"
+      - eval_time: 15m
+        alertname: ContainerMemoryNearLimit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              name: rag-datastorytelling-chroma-1
+            exp_annotations:
+              summary: "rag-datastorytelling-chroma-1 mendekati batas memori"
+              description: "Pemakaian 98% dari limit."
