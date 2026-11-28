@@ -154,16 +154,107 @@ mengevaluasi di `19m`.
 
 ## Keterbatasan yang jujur
 
-- **Aplikasi belum punya metrik sendiri.** `/metrics` belum ada, jadi yang
-  termonitor baru resource host & container, bukan latensi `/api/chat`,
-  jumlah request, atau tingkat kegagalan panggilan LLM. Ini pekerjaan
-  lanjutan yang paling bernilai, bukan yang sudah selesai.
 - **Alert Telegram belum diuji kirim sungguhan** karena tidak ada token bot.
   Yang teruji: config valid dan diterima Alertmanager.
 - **`workflow_run` deploy belum pernah jalan** karena repo belum berada di
   GitHub dengan secret terisi.
-- **Rate limiting belum ada.** `/api/chat` memanggil DeepSeek; tanpa batas,
-  satu orang iseng bisa menghabiskan kuota. Modul `rate_limit` Caddy tidak
-  ada di distribusi standar (sudah diperiksa dengan `caddy list-modules`),
-  jadi perlu pendekatan lain.
+- **`set_real_ip_from` memakai rentang bridge Docker** (172.16/12, 10/8,
+  192.168/16). Kalau Caddy dipindah keluar mesin yang sama, rentangnya harus
+  disesuaikan, kalau tidak semua pengguna berbagi satu kuota rate limit.
+
+---
+
+# Penyempurnaan: metrik aplikasi dan rate limit
+
+Dua lubang dari Fase 3 ditutup di sini.
+
+## 1. Aplikasi sekarang punya `/metrics`
+
+Sebelumnya Prometheus hanya bisa memantau resource host/container. Sekarang
+aplikasi mengekspos metriknya sendiri (`backend/app/metrics.py`):
+
+| Metrik | Tipe | Arti |
+| --- | --- | --- |
+| `rag_chat_requests_total{mode}` | counter | request chat per mode: `deepseek`, `local-fallback`, `no-match`, `empty` |
+| `rag_chat_duration_seconds` | histogram | durasi `/api/chat` |
+| `rag_llm_requests_total{outcome}` | counter | `success`, `error`, `skipped` |
+| `rag_llm_duration_seconds` | histogram | durasi panggilan DeepSeek |
+| `rag_ingest_rows_total` | counter | baris CSV yang berhasil di-ingest |
+
+`metrics_enabled=false` mematikan endpoint (mengembalikan 404). Endpoint ini
+tidak dipublikasikan keluar; Prometheus mengambilnya lewat network internal.
+
+Target `backend` di Prometheus kini `up`. Tiga alert baru ditambahkan dan
+masing-masing punya unit test:
+
+| Alert | Kondisi |
+| --- | --- |
+| `LLMFailureRateHigh` | > 25% panggilan DeepSeek gagal selama 10m |
+| `ChatLatencySlow` | p95 `/api/chat` > 20s selama 10m |
+| `ChatEndpointSilent` | tidak ada request chat 30m padahal kemarin ada |
+
+Dashboard mendapat tiga panel baru: request per mode, hasil panggilan LLM,
+dan p50/p95/p99 latensi chat.
+
+## 2. Rate limit pada `/api/chat`
+
+`/api/chat` memanggil DeepSeek, jadi setiap request berbiaya uang. Batasnya
+dipasang di nginx, bukan Caddy:
+
+```nginx
+limit_req_zone $binary_remote_addr zone=chat:10m rate=12r/m;
+location = /api/chat {
+    limit_req zone=chat burst=5 nodelay;
+    limit_req_status 429;
+}
+```
+
+**Kenapa nginx, bukan Caddy.** Modul `rate_limit` Caddy bukan bagian dari
+distribusi standar. Sudah diperiksa dengan `caddy list-modules` pada
+`caddy:2-alpine`: tidak ada. Image alternatif hanya tersedia dari registry
+komunitas, yang tidak pantas dipakai untuk portofolio. `limit_req` nginx
+adalah modul bawaan dan sudah ada di image yang dipakai.
+
+**Jebakan yang harus disadari.** Di belakang Caddy, `$remote_addr` adalah IP
+Caddy, bukan IP klien. Tanpa `real_ip_header X-Forwarded-For`, seluruh
+pengguna berbagi satu kuota dan satu orang bisa memblokir semua orang.
+`set_real_ip_from` diset ke rentang bridge Docker.
+
+## Verifikasi penyempurnaan
+
+| Uji | Hasil |
+| --- | --- |
+| Test backend | **35 passed** (29 lama + 6 metrik baru) |
+| `promtool test rules` | SUCCESS, **7 rule** |
+| Target Prometheus | backend, cadvisor, node, prometheus = **semua `up`** |
+| `/metrics` | 4.133 byte, metrik `rag_*` tersedia |
+| `metrics_enabled=false` | 404 |
+| Pipeline nyata | counter 54 → 56 setelah 2 request chat sungguhan |
+| Latensi terekam | p95 **19.5s** (sesuai durasi request asli ±18s) |
+| Outcome LLM | `success` 56 |
+| Rate limit burst paralel | 20 request → **14× `429`**, 6 lolos |
+| Konfigurasi nginx aktif | `nginx -T` memuat `limit_req_zone`, `limit_req`, `real_ip_header` |
+
+## Bug yang ditemukan pada penyempurnaan ini
+
+### 7. Pesan alert menampilkan "0%" untuk rasio 37%
+
+Sama seperti bug `inf` sebelumnya: `$value` adalah rasio (0.37), dan
+`printf "%.0f"` mencetaknya sebagai `0`. Alert menyala dengan benar tetapi
+pesan yang dikirim ke Telegram menyesatkan. Perbaikan: kalikan dengan 100 di
+dalam ekspresi, bukan di template.
+
+### 8. Prefiks metrik `rag_` bertabrakan dengan label `rag` di Grafana
+
+Proyek compose bernama `rag-datastorytelling`, dan Grafana menyimpan folder
+bernama `RAG`. Ini bukan bug, tetapi saat membaca dashboard perlu dibedakan
+antara metrik aplikasi (`rag_*`) dan container (`container_*`).
+
+### 9. Metodologi uji rate limit sempat salah
+
+Uji berurutan tidak pernah memicu 429 karena `rate=12r/m` berarti satu token
+per 5 detik, sementara setiap request memakan 4 detik — token terus terisi
+ulang. Uji yang benar mengirim request **paralel** agar jatuh di jendela yang
+sama. Hasil: 14 dari 20 ditolak. Tanpa menyadari ini, mudah menyimpulkan
+"rate limit tidak bekerja" padahal pengaturannya benar.
 

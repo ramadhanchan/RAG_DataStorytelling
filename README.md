@@ -53,7 +53,9 @@ Alur singkat:
 | Basis data | SQLite |
 | Vector store | ChromaDB, sentence-transformers (`all-MiniLM-L6-v2`) |
 | LLM | DeepSeek (`openai` SDK, base URL `api.deepseek.com`) |
-| Deployment | Docker Compose, Nginx |
+| Deployment | Docker Compose, Nginx, Caddy (TLS) |
+| Observability | Prometheus, Grafana, Alertmanager (Telegram) |
+| CI/CD | GitHub Actions |
 
 ## Struktur Proyek
 
@@ -78,6 +80,11 @@ Alur singkat:
 ├── data/
 │   ├── sales.db           # Database contoh
 │   └── chroma/            # Penyimpanan Chroma (lokal)
+├── deploy/                # Caddy (TLS), overlay produksi, deploy.sh, systemd timer
+├── monitoring/            # Prometheus, Grafana, Alertmanager, dashboard
+├── scripts/               # backup, restore, render config Alertmanager
+├── docs/fase-*.md         # catatan keputusan tiap fase + hasil verifikasi
+├── Makefile
 ├── docker-compose.yml
 └── ragbaru.mp4
 ```
@@ -95,15 +102,34 @@ Alur singkat:
 git clone https://github.com/ramadhanchan/RAG_DataStorytelling.git
 cd RAG_DataStorytelling
 cp .env.example .env   # isi DEEPSEEK_API_KEY bila punya
-docker compose up -d --build
+
+# Data bawaan dimiliki root pada sebagian setup; samakan ownership
+docker run --rm -v "$PWD/data:/data" alpine:3 sh -c 'chown -R 1000:1000 /data'
+
+make up                # atau: docker compose up -d --build
+make health            # verifikasi semua service + uid container
 ```
 
 Akses aplikasi:
 
 - Frontend: http://localhost:3000
-- Backend: http://localhost:8000 (health check: `/health`)
+- Backend: hanya lewat proxy nginx (`/api`), port 8000 tidak dipublikasikan
 
 Tanpa `DEEPSEEK_API_KEY`, aplikasi tetap berjalan memakai analisis lokal sebagai fallback.
+
+### Operasional
+
+```bash
+make ps        # status + health
+make logs      # ikuti log
+make backup    # arsip SQLite + Chroma ke backups/
+make restore BACKUP=backups/rag_<stamp>.tar.gz
+```
+
+### Deployment produksi
+
+Lihat [`docs/fase-2.md`](docs/fase-2.md) (Caddy + TLS + rollback otomatis)
+dan [`docs/fase-3.md`](docs/fase-3.md) (CI/CD + monitoring).
 
 ### Mode pengembangan
 

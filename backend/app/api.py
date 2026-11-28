@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
@@ -11,6 +12,7 @@ from .db import connect
 from .domain import REQUIRED_COLUMNS
 from .prompts import build_prompt
 from .schemas import ChatRequest, ChatResponse
+from .metrics import CHAT_REQUESTS, INGEST_ROWS, LLM_DURATION, LLM_REQUESTS
 from .vector import index_rows
 
 logger = logging.getLogger(__name__)
@@ -59,6 +61,7 @@ async def upload_csv(file: UploadFile = File(...)):
         cursor = connection.execute("INSERT INTO ingest_records (filename, created_at, successful_rows, failed_rows, status) VALUES (?, ?, ?, ?, ?)", (file.filename or "upload.csv", datetime.now(timezone.utc).isoformat(), len(rows), len(errors), status))
         connection.commit()
         index_rows(rows)
+        INGEST_ROWS.inc(len(rows))
         return {"filename": file.filename, "successful_rows": len(rows), "failed_rows": len(errors), "errors": errors, "status": status, "ingest_id": cursor.lastrowid}
     finally:
         connection.close()
@@ -161,7 +164,9 @@ def _valid_chart(chart) -> bool:
 
 def _ask_deepseek(question: str, context: str, stats: dict, history: list[dict] | None = None):
     if not settings.deepseek_api_key:
+        LLM_REQUESTS.labels(outcome="skipped").inc()
         return None
+    started = time.perf_counter()
     try:
         from openai import OpenAI
         client = OpenAI(api_key=settings.deepseek_api_key, base_url="https://api.deepseek.com")
@@ -171,10 +176,14 @@ def _ask_deepseek(question: str, context: str, stats: dict, history: list[dict] 
         if chart is not None and not _valid_chart(chart):
             logger.warning("Chart dari LLM tidak valid, dibuang: %s", chart)
             chart = None
+        LLM_REQUESTS.labels(outcome="success").inc()
         return {"narration": str(result.get("narration", "")), "chart": chart, "recommendation": result.get("recommendation"), "mode": "deepseek"}
     except Exception as exc:
         logger.warning("Panggilan DeepSeek gagal, pakai fallback lokal: %s", exc)
+        LLM_REQUESTS.labels(outcome="error").inc()
         return None
+    finally:
+        LLM_DURATION.observe(time.perf_counter() - started)
 
 def _fallback(stats):
     return {"narration": f"**Total penjualan tercatat {stats['total_penjualan_juta']:g} juta untuk {stats['total_buku']} buku.**\n\nRata-rata penjualan per buku {stats['rata_rata']:g} juta.", "chart": None, "recommendation": "Gunakan pertanyaan yang lebih spesifik untuk menemukan buku atau genre unggulan.", "mode": "local-fallback"}
@@ -210,6 +219,7 @@ def chat(request: ChatRequest):
         {"role": "user", "content": request.message},
         {"role": "assistant", "content": str(result["narration"])[:600]},
     ])
+    CHAT_REQUESTS.labels(mode=str(result.get("mode", "unknown"))).inc()
     return result
 
 @router.get("/sessions/{session_id}/history")

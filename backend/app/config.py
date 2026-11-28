@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-v4-pro"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    metrics_enabled: bool = True
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 settings = Settings()

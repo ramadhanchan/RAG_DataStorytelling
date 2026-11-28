@@ -46,8 +46,48 @@ groups:
           summary: "{{ $labels.name }} mendekati batas memori"
           description: "Pemakaian {{ $value | printf \"%.0f\" }}% dari limit."
 
-  # Catatan: target `backend` pada prometheus.yml akan terus DOWN karena
-  # aplikasi belum mengekspos /metrics. Itu bukan kegagalan monitoring,
-  # melainkan pekerjaan lanjutan. Jangan membuat alert untuknya sampai
-  # metrik aplikasi benar-benar ada — alert yang selalu menyala akan
-  # diabaikan orang, dan itu lebih buruk daripada tidak ada alert.
+  - name: application
+    rules:
+      - alert: LLMFailureRateHigh
+        # Dinyatakan dalam persen: $value berupa rasio (0.38), dan
+        # memformatnya dengan "%.0f" akan menghasilkan "0%" yang menyesatkan.
+        expr: >
+          (
+            sum(rate(rag_llm_requests_total{outcome="error"}[10m]))
+            /
+            sum(rate(rag_llm_requests_total{outcome=~"error|success"}[10m]))
+          ) * 100 > 25
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Lebih dari 25% panggilan DeepSeek gagal"
+          description: "Rasio gagal {{ $value | printf \"%.0f\" }}% dalam 10 menit terakhir. Cek kuota/kunci API DeepSeek."
+
+      - alert: ChatLatencySlow
+        expr: >
+          histogram_quantile(
+            0.95,
+            sum(rate(rag_chat_duration_seconds_bucket[10m])) by (le)
+          ) > 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latensi /api/chat di atas 20 detik"
+          description: "p95 saat ini {{ $value | printf \"%.1f\" }}s. Kemungkinan lambatnya LLM, bukan host."
+
+      - alert: ChatEndpointSilent
+        # Endpoint chat tidak menerima request sama sekali selama 30 menit
+        # padahal trafik lain jalan. Bisa berarti routing rusak.
+        expr: >
+          sum(rate(rag_chat_duration_seconds_count[30m])) == 0
+          and
+          sum(rate(rag_chat_requests_total[30m] offset 24h)) > 0
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "Tidak ada request ke /api/chat selama 30 menit"
+          description: "Bandingkan dengan trafik kemarin. Periksa rate limit dan routing nginx."
+

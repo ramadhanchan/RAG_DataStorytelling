@@ -38,6 +38,48 @@ tests:
 
   - interval: 1m
     input_series:
+      # 100 request sukses dan 60 gagal per interval -> rasio error 37.5%
+      - series: 'rag_llm_requests_total{outcome="success"}'
+        values: "0+100x20"
+      - series: 'rag_llm_requests_total{outcome="error"}'
+        values: "0+60x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LLMFailureRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Lebih dari 25% panggilan DeepSeek gagal"
+              description: "Rasio gagal 37% dalam 10 menit terakhir. Cek kuota/kunci API DeepSeek."
+
+  - interval: 1m
+    input_series:
+      # Semua request chat lambat (30 detik) -> p95 jauh di atas 20s
+      - series: 'rag_chat_duration_seconds_bucket{le="5.0"}'
+        values: "0+0x20"
+      - series: 'rag_chat_duration_seconds_bucket{le="10.0"}'
+        values: "0+0x20"
+      - series: 'rag_chat_duration_seconds_bucket{le="20.0"}'
+        values: "0+0x20"
+      - series: 'rag_chat_duration_seconds_bucket{le="30.0"}'
+        values: "0+100x20"
+      - series: 'rag_chat_duration_seconds_bucket{le="+Inf"}'
+        values: "0+100x20"
+      - series: 'rag_chat_duration_seconds_count'
+        values: "0+100x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ChatLatencySlow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "p95 latensi /api/chat di atas 20 detik"
+              description: "p95 saat ini 29.5s. Kemungkinan lambatnya LLM, bukan host."
+
+  - interval: 1m
+    input_series:
       # Container terakhir terlihat t=700s. Agar `for: 5m` terpenuhi,
       # evaluasi dilakukan di t=19m (1140s) ketika selisihnya 440s.
       - series: 'container_last_seen{name="rag-datastorytelling-backend-1"}'

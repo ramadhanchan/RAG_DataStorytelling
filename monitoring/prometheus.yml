@@ -25,8 +25,7 @@ scrape_configs:
     static_configs:
       - targets: ["cadvisor:8080"]
 
-  # Endpoint /metrics di backend. Belum ada di aplikasi, jadi target ini
-  # akan DOWN sampai metrik ditambahkan; alert-nya dimatikan di alerts.yml.
+  # Metrik aplikasi (rag_*): request chat, latensi, panggilan LLM.
   - job_name: backend
     metrics_path: /metrics
     static_configs:

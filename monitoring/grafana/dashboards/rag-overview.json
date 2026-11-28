@@ -1,28 +1,18 @@
 {
   "uid": "rag-overview",
   "title": "RAG DataStorytelling — Overview",
-  "tags": [
-    "rag"
-  ],
+  "tags": ["rag"],
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 1,
   "refresh": "30s",
-  "time": {
-    "from": "now-6h",
-    "to": "now"
-  },
+  "time": { "from": "now-6h", "to": "now" },
   "panels": [
     {
       "id": 1,
       "title": "RAM host terpakai (%)",
       "type": "timeseries",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 0
-      },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
       "targets": [
         {
           "expr": "(1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100",
@@ -31,11 +21,7 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "max": 100,
-          "min": 0
-        },
+        "defaults": { "unit": "percent", "max": 100, "min": 0 },
         "overrides": []
       }
     },
@@ -43,12 +29,7 @@
       "id": 2,
       "title": "Disk tersisa (%)",
       "type": "timeseries",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 0
-      },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 0 },
       "targets": [
         {
           "expr": "(node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"}) * 100",
@@ -57,11 +38,7 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "max": 100,
-          "min": 0
-        },
+        "defaults": { "unit": "percent", "max": 100, "min": 0 },
         "overrides": []
       }
     },
@@ -69,12 +46,7 @@
       "id": 3,
       "title": "Container hidup",
       "type": "timeseries",
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 0
-      },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
       "targets": [
         {
           "expr": "count(container_last_seen{name=~\"rag-datastorytelling-.*\"})",
@@ -87,12 +59,7 @@
       "id": 4,
       "title": "RAM per container (MB)",
       "type": "timeseries",
-      "gridPos": {
-        "h": 9,
-        "w": 16,
-        "x": 0,
-        "y": 8
-      },
+      "gridPos": { "h": 9, "w": 16, "x": 0, "y": 8 },
       "targets": [
         {
           "expr": "container_memory_working_set_bytes{name=~\"rag-datastorytelling-.*\"} / 1024 / 1024",
@@ -101,9 +68,7 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {
-          "unit": "decsMB"
-        },
+        "defaults": { "unit": "decsMB" },
         "overrides": []
       }
     },
@@ -111,12 +76,7 @@
       "id": 5,
       "title": "Target Prometheus UP",
       "type": "stat",
-      "gridPos": {
-        "h": 9,
-        "w": 8,
-        "x": 16,
-        "y": 8
-      },
+      "gridPos": { "h": 9, "w": 8, "x": 16, "y": 8 },
       "targets": [
         {
           "expr": "sum(up)",
@@ -129,12 +89,7 @@
       "id": 6,
       "title": "Beban CPU host",
       "type": "timeseries",
-      "gridPos": {
-        "h": 8,
-        "w": 24,
-        "x": 0,
-        "y": 17
-      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 17 },
       "targets": [
         {
           "expr": "100 - (avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)",
@@ -143,11 +98,70 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "max": 100,
-          "min": 0
+        "defaults": { "unit": "percent", "max": 100, "min": 0 },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "title": "Request /api/chat per mode",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 25 },
+      "targets": [
+        {
+          "expr": "sum by (mode) (rate(rag_chat_requests_total[5m])) * 60",
+          "legendFormat": "{{mode}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "reqpm" },
+        "overrides": []
+      },
+      "description": "Mode jawaban: deepseek (LLM), local-fallback, no-match, empty."
+    },
+    {
+      "id": 8,
+      "title": "Hasil panggilan DeepSeek",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 25 },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (rate(rag_llm_requests_total[5m])) * 60",
+          "legendFormat": "{{outcome}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "reqpm" },
+        "overrides": []
+      },
+      "description": "success / error / skipped. 'skipped' berarti DEEPSEEK_API_KEY kosong."
+    },
+    {
+      "id": 9,
+      "title": "Latensi /api/chat (p50 / p95 / p99)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 33 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(rag_chat_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50",
+          "refId": "A"
         },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(rag_chat_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(rag_chat_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "s" },
         "overrides": []
       }
     }
