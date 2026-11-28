@@ -1,0 +1,11 @@
+[Unit]
+Description=Jalankan backup RAG DataStorytelling setiap hari
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+# Jika server mati saat jadwal, jalankan begitu hidup lagi.
+Persistent=true
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

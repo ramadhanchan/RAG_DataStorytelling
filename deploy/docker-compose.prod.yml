@@ -1,0 +1,54 @@
+# Overlay produksi. Pakai bersama docker-compose.yml:
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d
+#
+# Perubahan terhadap basis:
+# - frontend tidak lagi dipublikasikan ke host (hanya Caddy yang menghadap internet)
+# - Caddy menangani 80/443, TLS otomatis, dan header keamanan
+
+services:
+  frontend:
+    ports: !reset []
+    # Hanya Caddy yang boleh menjangkau frontend; backend-net tetap
+    # dibutuhkan agar proxy_pass http://backend:8000 tetap resolve.
+    networks: !override
+      - edge-net
+      - backend-net
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN wajib diisi, misal rag.namamu.dev}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL wajib diisi}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - edge-net
+    depends_on:
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  edge-net:
+    driver: bridge
+
+volumes:
+  caddy-data:
+  caddy-config:

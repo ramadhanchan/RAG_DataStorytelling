@@ -1,0 +1,42 @@
+# Caddy sebagai satu-satunya pintu masuk.
+# Domain dan email diisi lewat environment (lihat deploy/.env.prod.example).
+
+{
+	email {$ACME_EMAIL:admin@example.com}
+	# Aktifkan hanya bila ingin debug:
+	# debug
+}
+
+{$DOMAIN:localhost} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options    "nosniff"
+		X-Frame-Options           "SAMEORIGIN"
+		Referrer-Policy           "strict-origin-when-cross-origin"
+		Permissions-Policy        "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Upload CSV: samakan dengan client_max_body_size di nginx dan
+	# batas di aplikasi.
+	request_body {
+		max_size 20MB
+	}
+
+	reverse_proxy frontend:80 {
+		health_uri /healthz
+		health_interval 30s
+		health_timeout 5s
+	}
+
+	log {
+		output stdout
+		format json
+	}
+
+	# Jangan pernah cache respons API.
+	@api path /api/*
+	header @api Cache-Control "no-store"
+}

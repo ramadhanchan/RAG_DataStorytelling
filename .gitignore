@@ -11,3 +11,4 @@ data/chroma/
 docs/superpowers/
 backups/
 data/.pre-restore_*/
+deploy/.env.prod
