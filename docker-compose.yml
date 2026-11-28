@@ -6,7 +6,10 @@ services:
       context: ./backend
     restart: unless-stopped
     env_file:
-      - .env
+      # Tidak wajib: clone bersih tanpa .env harus tetap bisa
+      # dijalankan (aplikasi memakai fallback lokal tanpa API key).
+      - path: .env
+        required: false
     environment:
       DATABASE_PATH: /app/data/sales.db
       CHROMA_HOST: chroma
